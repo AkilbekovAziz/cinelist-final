@@ -1,0 +1,58 @@
+# Three separate services: db (PostgreSQL), backend (Django REST API), frontend (React + nginx)
+#
+#   browser --> frontend :3000 --/api/--> backend :8000 --> db :5432
+#
+# Start everything:  docker compose up --build
+services:
+  # ---------- 1. PostgreSQL database ----------
+  db:
+    image: postgres:16-alpine
+    container_name: cinelist-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cinelist}
+      POSTGRES_USER: ${POSTGRES_USER:-cinelist}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cinelist-dev-password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # named volume: data survives restarts
+    healthcheck:                          # "healthy" only when Postgres accepts connections
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---------- 2. Django REST API ----------
+  backend:
+    build: ./backend
+    container_name: cinelist-backend
+    restart: unless-stopped
+    environment:
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-only-change-me-0f9a8b7c6d5e4f3a2b1c}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-True}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,0.0.0.0,backend}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      JWT_ACCESS_MINUTES: ${JWT_ACCESS_MINUTES:-15}
+      JWT_REFRESH_DAYS: ${JWT_REFRESH_DAYS:-7}
+      POSTGRES_DB: ${POSTGRES_DB:-cinelist}
+      POSTGRES_USER: ${POSTGRES_USER:-cinelist}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cinelist-dev-password}
+      POSTGRES_HOST: db                   # service name = hostname inside the Docker network
+      POSTGRES_PORT: 5432
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"      # Postman / Swagger: http://localhost:8000/api/
+    depends_on:
+      db:
+        condition: service_healthy        # wait until the database is ready
+
+  # ---------- 3. React frontend (built with Vite, served by nginx) ----------
+  frontend:
+    build: ./frontend
+    container_name: cinelist-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"       # open http://localhost:3000
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:

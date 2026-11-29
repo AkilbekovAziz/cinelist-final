@@ -1,0 +1,11 @@
+# Secrets: never commit the real .env (submit it in the zip instead)
+.env
+__pycache__/
+*.pyc
+staticfiles/
+.idea/
+.vscode/
+.DS_Store
+node_modules/
+dist/
+db.sqlite3
