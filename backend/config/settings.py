@@ -10,8 +10,15 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-insecure-key")
+from django.core.exceptions import ImproperlyConfigured
+from django.core.management.utils import get_random_secret_key
+
 DEBUG = os.environ.get("DJANGO_DEBUG", "False") == "True"
+# No secret is stored in the code. It must come from the environment (.env file).
+# Only in local DEBUG mode a random key is generated if none is set (tokens reset on restart).
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or (get_random_secret_key() if DEBUG else "")
+if not SECRET_KEY:
+    raise ImproperlyConfigured("Set DJANGO_SECRET_KEY in the environment (see .env.example).")
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
 
 INSTALLED_APPS = [
@@ -25,6 +32,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "rest_framework_simplejwt",
     "rest_framework_simplejwt.token_blacklist",  # lets /api/auth/logout/ revoke refresh tokens
+    "django_filters",  # ?genre=1&year_min=2000 style filters
     "drf_spectacular",
     "drf_spectacular_sidecar",  # Swagger UI files served locally (works offline)
     "accounts",
@@ -106,6 +114,13 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticatedOrReadOnly",
     ],
+    # Filtering (?genre=), search (?search=) and sorting (?ordering=) for every list endpoint.
+    "DEFAULT_FILTER_BACKENDS": [
+        "django_filters.rest_framework.DjangoFilterBackend",
+        "rest_framework.filters.SearchFilter",
+        "rest_framework.filters.OrderingFilter",
+    ],
+    # Pagination is switched on per view (movies, reviews): see movies/pagination.py
 }
 
 SIMPLE_JWT = {

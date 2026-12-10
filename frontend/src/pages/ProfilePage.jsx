@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../api/client";
+import { genresService } from "../api/catalogService";
 import { decodeJwt, tokens } from "../api/tokens";
 import { useAuth } from "../context/AuthContext";
 import ErrorMessage, { FieldError } from "../components/ErrorMessage";
@@ -73,7 +73,7 @@ function EditProfileForm({ user }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api.get("/genres/").then(setGenres).catch(() => setGenres([]));
+    genresService.list().then(setGenres).catch(() => setGenres([]));
   }, []);
 
   async function handleSubmit(e) {

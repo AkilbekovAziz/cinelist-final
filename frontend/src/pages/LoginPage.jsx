@@ -8,7 +8,9 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   // ProtectedRoute put the page the user wanted into state.from
-  const from = location.state?.from?.pathname || "/profile";
+  // pathname + search, so query parameters like ?status=watched are kept after login
+  const target = location.state?.from;
+  const from = target ? `${target.pathname}${target.search || ""}` : "/profile";
 
   const [form, setForm] = useState({ username: "", password: "" });
   const [error, setError] = useState(null);
@@ -50,8 +52,6 @@ export default function LoginPage() {
       </form>
       <p className="muted">
         No account? <Link to="/register">Sign up</Link>
-        <br />
-        Demo user: <code>aziz</code> / <code>cinelist2026</code>
       </p>
     </div>
   );

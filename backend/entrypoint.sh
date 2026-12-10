@@ -5,7 +5,7 @@ set -e
 echo "Applying database migrations..."
 python manage.py migrate --noinput
 
-echo "Seeding demo data (skipped if the database already has data)..."
+echo "Seeding the movie catalog (skipped if it already has data; no user accounts are created)..."
 python manage.py seed_data
 
 echo "Starting server..."

@@ -8,6 +8,7 @@ export default function GuestRoute() {
   const { isAuthenticated, loading } = useAuth();
   const location = useLocation();
   if (loading) return <Spinner />;
-  const to = location.state?.from?.pathname || "/profile";
+  const from = location.state?.from;
+  const to = from ? `${from.pathname}${from.search || ""}` : "/profile";
   return isAuthenticated ? <Navigate to={to} replace /> : <Outlet />;
 }

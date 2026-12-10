@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "CineList - Final (JWT Auth)",
-    "description": "Run the whole collection top to bottom (Runner). It signs up a fresh user, logs in, saves the JWT tokens into collection variables, and tests public GET endpoints, 401 without token, CRUD with token, owner-only 403, and logout.\n\nStart the app first: docker compose up --build",
+    "description": "Run the whole collection top to bottom (Runner). It signs up fresh users (random usernames and passwords, no demo accounts), logs in, saves the JWT tokens into collection variables, and tests public GET endpoints, filtering/search/sorting/pagination via query parameters, 401 without token, validation errors (400), CRUD with token, owner-only 403, private watchlist 404, 409 conflict, token refresh and logout.\n\nStart the app first: cp .env.example .env && docker compose up --build",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -76,7 +76,27 @@
       "value": ""
     },
     {
-      "key": "seedReviewId",
+      "key": "otherUsername",
+      "value": ""
+    },
+    {
+      "key": "otherPassword",
+      "value": ""
+    },
+    {
+      "key": "otherAccess",
+      "value": ""
+    },
+    {
+      "key": "otherMovieId",
+      "value": ""
+    },
+    {
+      "key": "otherReviewId",
+      "value": ""
+    },
+    {
+      "key": "otherWatchId",
       "value": ""
     }
   ],
@@ -198,10 +218,12 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"10+ movies\", () => pm.expect(pm.response.json().length).to.be.at.least(10));",
-                  "pm.test(\"Movie has genres (M2M)\", () => pm.expect(pm.response.json()[0].genres).to.be.an(\"array\"));",
-                  "// a movie added by a seed user (used for the 403 test)",
-                  "pm.collectionVariables.set(\"seedMovieId\", pm.response.json().find(m => m.created_by).id);"
+                  "const j = pm.response.json();",
+                  "pm.test(\"Paginated: count/next/previous/results\", () => { pm.expect(j).to.have.keys(\"count\", \"next\", \"previous\", \"results\"); });",
+                  "pm.test(\"10+ movies in the catalog\", () => pm.expect(j.count).to.be.at.least(10));",
+                  "pm.test(\"Default page size 12\", () => pm.expect(j.results.length).to.be.at.most(12));",
+                  "pm.test(\"Movie has genres (M2M)\", () => pm.expect(j.results[0].genres).to.be.an(\"array\"));",
+                  "pm.collectionVariables.set(\"seedMovieId\", j.results[0].id);"
                 ]
               }
             }
@@ -265,8 +287,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"10+ reviews\", () => pm.expect(pm.response.json().length).to.be.at.least(10));",
-                  "pm.collectionVariables.set(\"seedReviewId\", pm.response.json()[0].id);"
+                  "pm.test(\"Paginated list\", () => pm.expect(pm.response.json().results).to.be.an(\"array\"));"
                 ]
               }
             }
@@ -324,6 +345,772 @@
       ]
     },
     {
+      "name": "1b. Filtering, search, sorting, pagination (query params)",
+      "item": [
+        {
+          "name": "Search movies (?search=nolan)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/movies/?search=nolan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "movies",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "nolan"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json().results;",
+                  "pm.test(\"Found something\", () => pm.expect(r.length).to.be.above(0));",
+                  "pm.test(\"Every result matches\", () => r.forEach(m => pm.expect((m.title + \" \" + m.description + \" \" + m.director_name).toLowerCase()).to.include(\"nolan\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filter by genre (?genre=)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/movies/?genre={{seedGenreId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "movies",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "genre",
+                  "value": "{{seedGenreId}}"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const id = Number(pm.collectionVariables.get(\"seedGenreId\"));",
+                  "pm.test(\"Every movie has that genre\", () => pm.response.json().results.forEach(m => pm.expect(m.genres.map(g => g.id)).to.include(id)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filter by director (?director=)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/movies/?director={{seedDirectorId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "movies",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "director",
+                  "value": "{{seedDirectorId}}"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const id = Number(pm.collectionVariables.get(\"seedDirectorId\"));",
+                  "pm.test(\"Every movie has that director\", () => pm.response.json().results.forEach(m => pm.expect(m.director).to.eql(id)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filter by year range (?year_min=&year_max=)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/movies/?year_min=2010&year_max=2019",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "movies",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "year_min",
+                  "value": "2010"
+                },
+                {
+                  "key": "year_max",
+                  "value": "2019"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Years in 2010..2019\", () => pm.response.json().results.forEach(m => pm.expect(m.year).to.be.within(2010, 2019)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sort by title (?ordering=title)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/movies/?ordering=title",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "movies",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "ordering",
+                  "value": "title"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const t = pm.response.json().results.map(m => m.title);",
+                  "pm.test(\"A to Z\", () => pm.expect(t).to.eql([...t].sort((a, b) => a.localeCompare(b, \"en\", { sensitivity: \"base\" }))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sort by year desc (?ordering=-year)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/movies/?ordering=-year",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "movies",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "ordering",
+                  "value": "-year"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const y = pm.response.json().results.map(m => m.year);",
+                  "pm.test(\"Newest first\", () => pm.expect(y).to.eql([...y].sort((a, b) => b - a)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Combined: search + filter + sort + page",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/movies/?search=the&year_min=1990&ordering=-avg_rating&page=1&page_size=3",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "movies",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "the"
+                },
+                {
+                  "key": "year_min",
+                  "value": "1990"
+                },
+                {
+                  "key": "ordering",
+                  "value": "-avg_rating"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "3"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"At most 3 per page\", () => pm.expect(j.results.length).to.be.at.most(3));",
+                  "pm.test(\"Filter applied\", () => j.results.forEach(m => pm.expect(m.year).to.be.at.least(1990)));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pagination (?page=2&page_size=5)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/movies/?page=2&page_size=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "movies",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "2"
+                },
+                {
+                  "key": "page_size",
+                  "value": "5"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"5 items\", () => pm.expect(j.results.length).to.eql(5));",
+                  "pm.test(\"Has previous link\", () => pm.expect(j.previous).to.be.a(\"string\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid filter value (400)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/movies/?year_min=abc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "movies",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "year_min",
+                  "value": "abc"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Field error\", () => pm.expect(pm.response.json()).to.have.property(\"year_min\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Page out of range (404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/movies/?page=999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "movies",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "999"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Search + sort directors",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/directors/?search=usa&ordering=-birth_year",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "directors",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "usa"
+                },
+                {
+                  "key": "ordering",
+                  "value": "-birth_year"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"Only USA\", () => r.forEach(x => pm.expect(x.country).to.eql(\"USA\")));",
+                  "pm.test(\"Youngest first\", () => { const y = r.map(x => x.birth_year); pm.expect(y).to.eql([...y].sort((a, b) => b - a)); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Search genres (?search=)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/genres/?search=fi",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "genres",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "fi"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Matches\", () => pm.response.json().forEach(g => pm.expect(g.name.toLowerCase()).to.include(\"fi\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reviews of one movie (?movie=&ordering=-rating)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/reviews/?movie={{seedMovieId}}&ordering=-rating",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reviews",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "movie",
+                  "value": "{{seedMovieId}}"
+                },
+                {
+                  "key": "ordering",
+                  "value": "-rating"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const id = Number(pm.collectionVariables.get(\"seedMovieId\"));",
+                  "pm.test(\"Only that movie\", () => pm.response.json().results.forEach(r => pm.expect(r.movie).to.eql(id)));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "All list filters use query parameters: ?search=, ?ordering=, ?genre=, ?director=, ?year_min=, ?year_max=, ?min_rating=, ?mine=, ?page=, ?page_size="
+    },
+    {
+      "name": "1c. Second user (owns objects for the 403/404 tests)",
+      "item": [
+        {
+          "name": "Register second user",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{otherUsername}}\",\n  \"password\": \"{{otherPassword}}\",\n  \"password2\": \"{{otherPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"otherUsername\", \"other_\" + Date.now());",
+                  "// random password, generated for this test run only",
+                  "pm.collectionVariables.set(\"otherPassword\", \"Pw-\" + Math.random().toString(36).slice(2) + \"-\" + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"otherAccess\", pm.response.json().access);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Second user adds a movie",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/movies/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "movies",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Other user's movie\",\n  \"year\": 2020\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{otherAccess}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"otherMovieId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Second user writes a review",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/reviews/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "reviews",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"movie\": {{seedMovieId}},\n  \"rating\": 7,\n  \"text\": \"Review by another user\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{otherAccess}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"otherReviewId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Second user adds to watchlist",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/watchlist/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "watchlist",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"movie\": {{seedMovieId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{otherAccess}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"otherWatchId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "2. Auth (signup, login, JWT)",
       "description": "",
       "item": [
@@ -338,7 +1125,7 @@
                   "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
                   "const j = pm.response.json();",
                   "pm.test(\"Returns tokens\", () => { pm.expect(j.access).to.be.a(\"string\"); pm.expect(j.refresh).to.be.a(\"string\"); });",
-                  "pm.test(\"No password in response\", () => pm.expect(JSON.stringify(j)).not.to.include(\"Strong-pass\"));"
+                  "pm.test(\"No password in response\", () => pm.expect(JSON.stringify(j)).not.to.include(pm.collectionVariables.get(\"newPassword\")));"
                 ]
               }
             },
@@ -348,7 +1135,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.collectionVariables.set(\"newUsername\", \"user_\" + Date.now());",
-                  "pm.collectionVariables.set(\"newPassword\", \"Strong-pass-2026\");"
+                  "// random password, generated for this test run only",
+                  "pm.collectionVariables.set(\"newPassword\", \"Pw-\" + Math.random().toString(36).slice(2) + \"-\" + Date.now());"
                 ]
               }
             }
@@ -514,7 +1302,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"aziz\",\n  \"password\": \"Strong-pass-2026\",\n  \"password2\": \"Strong-pass-2026\"\n}",
+              "raw": "{\n  \"username\": \"{{otherUsername}}\",\n  \"password\": \"{{newPassword}}\",\n  \"password2\": \"{{newPassword}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -523,7 +1311,8 @@
             },
             "auth": {
               "type": "noauth"
-            }
+            },
+            "description": "The second user from folder 1c already has this username."
           }
         },
         {
@@ -849,7 +1638,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"username\": \"aziz\"\n}",
+              "raw": "{\n  \"username\": \"{{otherUsername}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1254,13 +2043,13 @@
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/reviews/{{seedReviewId}}/",
+              "raw": "{{baseUrl}}/reviews/{{otherReviewId}}/",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "reviews",
-                "{{seedReviewId}}",
+                "{{otherReviewId}}",
                 ""
               ]
             },
@@ -1853,6 +2642,42 @@
           }
         },
         {
+          "name": "Only my movies (?mine=true)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/movies/?mine=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "movies",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "mine",
+                  "value": "true"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json().results;",
+                  "pm.test(\"Only movies I added\", () => { pm.expect(r.length).to.be.above(0); r.forEach(m => pm.expect(m.created_by).to.eql(pm.collectionVariables.get(\"newUsername\"))); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Edit someone else's movie (403)",
           "event": [
             {
@@ -1874,13 +2699,13 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/movies/{{seedMovieId}}/",
+              "raw": "{{baseUrl}}/movies/{{otherMovieId}}/",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "movies",
-                "{{seedMovieId}}",
+                "{{otherMovieId}}",
                 ""
               ]
             },
@@ -2132,13 +2957,13 @@
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/reviews/{{seedReviewId}}/",
+              "raw": "{{baseUrl}}/reviews/{{otherReviewId}}/",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "reviews",
-                "{{seedReviewId}}",
+                "{{otherReviewId}}",
                 ""
               ]
             }
@@ -2381,6 +3206,81 @@
           }
         },
         {
+          "name": "Filter watchlist (?status=watched)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/watchlist/?status=watched&ordering=-added_at",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "watchlist",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "watched"
+                },
+                {
+                  "key": "ordering",
+                  "value": "-added_at"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test(\"Only watched\", () => { pm.expect(r.length).to.eql(1); r.forEach(i => pm.expect(i.status).to.eql(\"watched\")); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Filter watchlist (?status=planned) is empty",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/watchlist/?status=planned",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "watchlist",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "planned"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Nothing planned\", () => pm.expect(pm.response.json().length).to.eql(0));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Invalid status (400)",
           "event": [
             {
@@ -2440,13 +3340,13 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/watchlist/1/",
+              "raw": "{{baseUrl}}/watchlist/{{otherWatchId}}/",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "watchlist",
-                "1",
+                "{{otherWatchId}}",
                 ""
               ]
             }
@@ -2487,6 +3387,45 @@
       "name": "9. Cleanup + logout",
       "description": "",
       "item": [
+        {
+          "name": "Second user deletes own movie",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/movies/{{otherMovieId}}/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "movies",
+                "{{otherMovieId}}",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{otherAccess}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
         {
           "name": "Delete movie",
           "event": [

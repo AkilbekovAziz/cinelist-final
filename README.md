@@ -2,8 +2,11 @@
 
 Final project for **Web Application Development** (KBTU, Fall 2026).
 
-A movie catalog where anyone can browse movies and reviews, and logged-in users can
-add movies, write reviews and keep a private watchlist.
+A movie catalog where anyone can browse, search, filter and sort movies and read reviews,
+and registered users can add movies, write reviews and keep a private watchlist.
+
+**Problem it solves:** one place to find a movie (by genre, director, years, rating), see what other
+people think of it, and remember what you plan to watch, what you are watching and what you have seen.
 
 - **Backend:** Django 5.2 + Django REST Framework + SimpleJWT
 - **Frontend:** React 19 + Vite + React Router 7 (served by nginx)
@@ -19,6 +22,7 @@ You only need **Docker Desktop** (with Docker Compose).
 ```bash
 git clone https://github.com/AkilbekovAziz/cinelist-final.git
 cd cinelist-final
+cp .env.example .env      # then put your own secret key and database password into .env
 docker compose up --build
 ```
 
@@ -31,17 +35,19 @@ Wait until the backend log says `Listening at: http://0.0.0.0:8000`, then open:
 | Swagger docs | http://localhost:8000/api/docs/ |
 | Django admin | http://localhost:8000/admin/ |
 
-**Demo login:** `aziz` / `cinelist2026` (all 12 demo users have the password `cinelist2026`).
+**There are no demo accounts.** Open http://localhost:3000/register, create your own account and log in.
+The database starts with a movie catalog (12 genres, 12 directors, 17 movies); reviews and watchlists
+are created by the users themselves.
 
-A `.env` file is optional: `docker-compose.yml` has working defaults. To change a password,
-secret key or port: `cp .env.example .env` and edit it.
+**Secrets:** `.env` is in `.gitignore`. `docker-compose.yml` and the code contain no passwords or keys:
+Compose stops with a clear message if `DJANGO_SECRET_KEY` or `POSTGRES_PASSWORD` is missing.
 
 Useful commands:
 
 ```bash
 docker compose down              # stop (data is kept in the pgdata volume)
 docker compose down -v           # stop and delete the database
-docker compose exec backend python manage.py seed_data --reset   # fresh demo data
+docker compose exec backend python manage.py seed_data --reset   # fresh movie catalog
 docker compose exec backend python manage.py createsuperuser     # admin account
 ```
 
@@ -50,7 +56,13 @@ docker compose exec backend python manage.py createsuperuser     # admin account
 | Requirement | Where |
 |-------------|-------|
 | 3+ entities with one-to-one, one-to-many, many-to-many | `User 1–1 Profile`, `Director 1–* Movie`, `Movie *–* Genre`, plus `Review` and `WatchlistItem` (see diagram) |
-| 10+ records in every table | `backend/movies/management/commands/seed_data.py`, runs on start: 12 users/profiles, 12 genres, 12 directors, 17 movies, 20 reviews, 15 watchlist items |
+| Starter catalog | `backend/movies/management/commands/seed_data.py`, runs on start: 12 genres, 12 directors, 17 movies. **No user accounts are seeded** |
+| 12+ API endpoints | 28 endpoint/method groups, see [`docs/API.md`](docs/API.md) |
+| Filtering, search, sorting, pagination via query params | `?search=`, `?genre=`, `?director=`, `?year_min=`, `?year_max=`, `?min_rating=`, `?mine=`, `?ordering=`, `?page=`, `?page_size=` (`movies/filters.py`, `movies/pagination.py`) |
+| Query params kept after reload | Movies page and Watchlist page read and write filters with `useSearchParams` (URL is the source of truth) |
+| API services separated from UI | `frontend/src/api/*Service.js`; components never build URLs or call `fetch` |
+| Guest vs user content | guests browse only; users add/edit movies, review, watchlist, profile, "only my movies" filter |
+| API documentation | [`docs/API.md`](docs/API.md) + Swagger UI at `/api/docs/` |
 | Full CRUD | `GET / POST / PUT / PATCH / DELETE` for genres, directors, movies, reviews, watchlist |
 | Public GET, protected POST/PUT/PATCH/DELETE | `IsAuthenticatedOrReadOnly` in `settings.py` and the views; no token → `401` |
 | Signup, login, JWT | `/api/auth/register/`, `/api/auth/login/`, `/api/auth/refresh/`, `/api/auth/logout/` |
@@ -58,7 +70,7 @@ docker compose exec backend python manage.py createsuperuser     # admin account
 | Show user info, update username, change password | Profile page → `GET/PATCH /api/auth/me/`, `POST /api/auth/change-password/` |
 | API errors, loading states, JWT handling | `frontend/src/api/client.js`, `Spinner`, `ErrorMessage`, auto token refresh |
 | Separate Docker services | `docker-compose.yml`: `db`, `backend`, `frontend` |
-| Postman collection | `postman/CineList-Final.postman_collection.json` (63 requests, 86 tests) |
+| Postman collection | `postman/CineList-Final.postman_collection.json` (84 requests, 128 tests) |
 
 ## Architecture
 
@@ -105,6 +117,8 @@ so the frontend and API share one origin and the browser does not need CORS.
 
 ## API
 
+Full documentation with every endpoint, query parameter, body and status code: **[`docs/API.md`](docs/API.md)**.
+
 Base URL: `http://localhost:8000/api` (or `http://localhost:3000/api` through nginx).
 Protected requests need the header `Authorization: Bearer <access token>`.
 
@@ -133,6 +147,10 @@ Protected requests need the header `Authorization: Bearer <access token>`.
 
 `GET` on genres, directors, movies and reviews is **public**. `GET /api/health/` checks the database.
 
+Query parameters (lists): movies `search, genre, director, year_min, year_max, min_rating, mine, ordering, page, page_size`;
+reviews `movie, author, min_rating, search, ordering, page, page_size`; watchlist `status, search, ordering`;
+genres/directors `search, ordering`. Example: `GET /api/movies/?search=the&genre=2&ordering=-avg_rating&page=1&page_size=6`.
+
 Example movie body: `{"title": "Oppenheimer", "year": 2023, "director": 1, "genre_ids": [2, 10], "description": "..."}`
 
 Status codes: `200 OK`, `201 Created`, `204 No Content`, `400` validation error (field → messages),
@@ -142,16 +160,17 @@ Status codes: `200 OK`, `201 Created`, `204 No Content`, `400` validation error 
 
 | Route | Access | What it does |
 |---|---|---|
-| `/` | public | Movie catalog (GET `/movies/`) |
+| `/` | public | Movie catalog with search, filters, sorting and pages, all kept in the URL (`/?genre=1&ordering=-avg_rating&page=2`) |
 | `/movies/:id` | public | Movie details and reviews; logged-in users can add to watchlist and write a review |
 | `/login`, `/register` | guests only | Login / signup forms with validation errors |
 | `/profile` | 🔒 protected | User info, edit username and profile, change password, decoded JWT payload |
-| `/watchlist` | 🔒 protected | Private watchlist: add, change status, edit note, remove, filter tabs |
+| `/watchlist` | 🔒 protected | Private watchlist: add, change status, edit note, remove, status tabs and sort in the URL (`/watchlist?status=watched`) |
 | `/movies/new`, `/movies/:id/edit` | 🔒 protected | Create / edit a movie (director, many genres) |
 
 Key files:
 
 - `src/api/client.js` — `fetch` wrapper: adds `Authorization: Bearer`, on `401` refreshes the token once and repeats the request, turns DRF errors into readable messages.
+- `src/api/authService.js`, `moviesService.js`, `reviewsService.js`, `watchlistService.js`, `catalogService.js` — one function per API call; pages and the auth context only call these services.
 - `src/api/tokens.js` — keeps `access`/`refresh` in `localStorage`, decodes the JWT payload.
 - `src/context/AuthContext.jsx` — `user`, `login`, `register`, `logout`, `updateProfile`, `changePassword` via React Context.
 - `src/components/ProtectedRoute.jsx` — not logged in → `<Navigate to="/login" />`, else `<Outlet />`.
@@ -159,11 +178,11 @@ Key files:
 ## Postman
 
 Import `postman/CineList-Final.postman_collection.json` and click **Run collection**.
-It signs up a new user, logs in, saves the tokens into collection variables
-(collection-level auth is `Bearer {{access}}`), and checks public GETs, `401` without a token,
+It signs up new users (random usernames and passwords), logs in, saves the tokens into collection variables
+(collection-level auth is `Bearer {{access}}`), and checks public GETs, filtering/search/sorting/pagination, `401` without a token,
 CRUD with a token, `403` for someone else's objects, token refresh and logout.
 
-From the command line: `npx newman run postman/CineList-Final.postman_collection.json` → 63 requests, 86 assertions, 0 failed.
+From the command line: `npx newman run postman/CineList-Final.postman_collection.json` → 84 requests, 128 assertions, 0 failed.
 
 ## Development without Docker (optional)
 
@@ -171,9 +190,10 @@ From the command line: `npx newman run postman/CineList-Final.postman_collection
 # backend (SQLite instead of Postgres)
 cd backend && python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-USE_SQLITE=1 DJANGO_DEBUG=True python manage.py migrate
-USE_SQLITE=1 python manage.py seed_data
-USE_SQLITE=1 DJANGO_DEBUG=True python manage.py runserver
+export USE_SQLITE=1 DJANGO_DEBUG=True   # in DEBUG a random secret key is generated if none is set
+python manage.py migrate
+python manage.py seed_data
+python manage.py runserver
 
 # frontend (Vite proxies /api to localhost:8000)
 cd frontend && npm install && npm run dev   # http://localhost:5173
@@ -193,5 +213,6 @@ cinelist-final/
 ├── frontend/
 │   ├── Dockerfile, nginx.conf
 │   └── src/ api/ context/ components/ pages/
+├── docs/API.md                 # API documentation
 ├── postman/CineList-Final.postman_collection.json
 ```

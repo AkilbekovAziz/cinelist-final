@@ -1,9 +1,16 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { api } from "../api/client";
+import { Link, useSearchParams } from "react-router-dom";
+import { moviesService } from "../api/moviesService";
+import { watchlistService } from "../api/watchlistService";
 import { useApi } from "../components/useApi";
 import ErrorMessage from "../components/ErrorMessage";
 import Spinner from "../components/Spinner";
+
+const SORTS = [
+  { value: "-added_at", label: "Recently added" },
+  { value: "movie__title", label: "Title A–Z" },
+  { value: "-movie__year", label: "Newest movies" },
+];
 
 const STATUSES = [
   { value: "planned", label: "📌 Planned" },
@@ -14,9 +21,19 @@ const STATUSES = [
 // Protected page: the user's own watchlist. Every request carries the JWT token,
 // and the backend only returns items that belong to request.user.
 export default function WatchlistPage() {
-  const { data: items, setData: setItems, loading, error, reload } = useApi(() => api.get("/watchlist/"));
-  const moviesQ = useApi(() => api.get("/movies/"));
-  const [tab, setTab] = useState("all");
+  // Tab and sort order live in the URL (?status=watched&ordering=movie__title) and survive a reload.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get("status") || "all";
+  const ordering = searchParams.get("ordering") || "";
+
+  // The whole list (for counts and the "add" dropdown) ...
+  const { data: items, setData: setItems, loading, error, reload } = useApi(() => watchlistService.list());
+  // ... and the visible part, filtered and sorted by the server: GET /api/watchlist/?status=&ordering=
+  const visibleQ = useApi(
+    () => watchlistService.list({ status: tab === "all" ? "" : tab, ordering }),
+    [tab, ordering]
+  );
+  const moviesQ = useApi(() => moviesService.all());
   const [actionError, setActionError] = useState(null);
   const [newMovie, setNewMovie] = useState("");
   const [adding, setAdding] = useState(false);
@@ -26,7 +43,14 @@ export default function WatchlistPage() {
     return moviesQ.data?.filter((m) => !ids.has(m.id)) ?? [];
   }, [items, moviesQ.data]);
 
-  const visible = items?.filter((i) => tab === "all" || i.status === tab) ?? [];
+  const visible = visibleQ.data ?? [];
+
+  function setParam(key, value) {
+    const next = new URLSearchParams(searchParams);
+    if (!value || value === "all") next.delete(key);
+    else next.set(key, value);
+    setSearchParams(next);
+  }
 
   async function add(e) {
     e.preventDefault();
@@ -34,8 +58,9 @@ export default function WatchlistPage() {
     setAdding(true);
     setActionError(null);
     try {
-      const item = await api.post("/watchlist/", { movie: Number(newMovie), status: "planned" });
+      const item = await watchlistService.add(Number(newMovie));
       setItems([item, ...items]);
+      await visibleQ.reload();
       setNewMovie("");
     } catch (err) {
       setActionError(err);
@@ -47,8 +72,10 @@ export default function WatchlistPage() {
   async function update(item, changes) {
     setActionError(null);
     try {
-      const updated = await api.patch(`/watchlist/${item.id}/`, changes);
+      const updated = await watchlistService.update(item.id, changes);
       setItems(items.map((i) => (i.id === item.id ? updated : i)));
+      visibleQ.setData(visible.map((i) => (i.id === item.id ? updated : i)));
+      if (changes.status && tab !== "all") await visibleQ.reload(); // the item may leave this tab
     } catch (err) {
       setActionError(err);
     }
@@ -57,8 +84,9 @@ export default function WatchlistPage() {
   async function remove(item) {
     setActionError(null);
     try {
-      await api.delete(`/watchlist/${item.id}/`);
+      await watchlistService.remove(item.id);
       setItems(items.filter((i) => i.id !== item.id));
+      visibleQ.setData(visible.filter((i) => i.id !== item.id));
     } catch (err) {
       setActionError(err);
     }
@@ -87,16 +115,24 @@ export default function WatchlistPage() {
 
       <div className="tabs">
         {[{ value: "all", label: "All" }, ...STATUSES].map((s) => (
-          <button key={s.value} className={`tab ${tab === s.value ? "active" : ""}`} onClick={() => setTab(s.value)}>
+          <button key={s.value} className={`tab ${tab === s.value ? "active" : ""}`} onClick={() => setParam("status", s.value)}>
             {s.label} <span className="muted">{count(s.value)}</span>
           </button>
         ))}
       </div>
 
+      <div className="row-end">
+        <select value={ordering || "-added_at"} onChange={(e) => setParam("ordering", e.target.value === "-added_at" ? "" : e.target.value)} aria-label="Sort">
+          {SORTS.map((s) => (
+            <option key={s.value} value={s.value}>{s.label}</option>
+          ))}
+        </select>
+      </div>
+
       <ErrorMessage error={actionError} />
-      {loading && <Spinner text="Loading your watchlist..." />}
-      <ErrorMessage error={error} onRetry={reload} />
-      {items && visible.length === 0 && <p className="muted">Nothing here yet.</p>}
+      {(loading || visibleQ.loading) && <Spinner text="Loading your watchlist..." />}
+      <ErrorMessage error={error || visibleQ.error} onRetry={() => { reload(); visibleQ.reload(); }} />
+      {visibleQ.data && visible.length === 0 && <p className="muted">Nothing here yet.</p>}
 
       <div className="list">
         {visible.map((item) => (

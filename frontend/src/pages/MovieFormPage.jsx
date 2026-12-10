@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api } from "../api/client";
+import { moviesService } from "../api/moviesService";
+import { directorsService, genresService } from "../api/catalogService";
 import ErrorMessage, { FieldError } from "../components/ErrorMessage";
 import Spinner from "../components/Spinner";
 
@@ -22,9 +23,9 @@ export default function MovieFormPage() {
     async function load() {
       try {
         const [d, g, movie] = await Promise.all([
-          api.get("/directors/"),
-          api.get("/genres/"),
-          isEdit ? api.get(`/movies/${id}/`) : null,
+          directorsService.list(),
+          genresService.list(),
+          isEdit ? moviesService.get(id) : null,
         ]);
         setDirectors(d);
         setGenres(g);
@@ -59,7 +60,7 @@ export default function MovieFormPage() {
     setError(null);
     const body = { ...form, year: Number(form.year), director: form.director === "" ? null : Number(form.director) };
     try {
-      const movie = isEdit ? await api.put(`/movies/${id}/`, body) : await api.post("/movies/", body);
+      const movie = isEdit ? await moviesService.update(id, body) : await moviesService.create(body);
       navigate(`/movies/${movie.id}`);
     } catch (err) {
       setError(err);

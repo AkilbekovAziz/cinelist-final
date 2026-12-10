@@ -2,7 +2,11 @@
 #
 #   browser --> frontend :3000 --/api/--> backend :8000 --> db :5432
 #
-# Start everything:  docker compose up --build
+# Start everything:
+#   cp .env.example .env      # then put your own secret key and DB password into .env
+#   docker compose up --build
+#
+# No secrets are written in this file: they come from .env (which is in .gitignore).
 services:
   # ---------- 1. PostgreSQL database ----------
   db:
@@ -12,7 +16,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-cinelist}
       POSTGRES_USER: ${POSTGRES_USER:-cinelist}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cinelist-dev-password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
     volumes:
       - pgdata:/var/lib/postgresql/data   # named volume: data survives restarts
     healthcheck:                          # "healthy" only when Postgres accepts connections
@@ -27,7 +31,7 @@ services:
     container_name: cinelist-backend
     restart: unless-stopped
     environment:
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-only-change-me-0f9a8b7c6d5e4f3a2b1c}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env (see .env.example)}
       DJANGO_DEBUG: ${DJANGO_DEBUG:-True}
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,0.0.0.0,backend}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
@@ -35,7 +39,7 @@ services:
       JWT_REFRESH_DAYS: ${JWT_REFRESH_DAYS:-7}
       POSTGRES_DB: ${POSTGRES_DB:-cinelist}
       POSTGRES_USER: ${POSTGRES_USER:-cinelist}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cinelist-dev-password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
       POSTGRES_HOST: db                   # service name = hostname inside the Docker network
       POSTGRES_PORT: 5432
     ports:

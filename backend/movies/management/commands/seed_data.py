@@ -1,18 +1,15 @@
-"""Fills every table with demo data (10+ rows each).
+"""Fills the movie catalog (genres, directors, movies) so the app is not empty.
 
-    python manage.py seed_data          # only if the database is empty
-    python manage.py seed_data --reset  # delete demo data and seed again
+    python manage.py seed_data          # only if the catalog is empty
+    python manage.py seed_data --reset  # delete the catalog and seed it again
 
-All demo users have the password  cinelist2026
+No user accounts are created here: there are no demo logins or passwords.
+Users sign up in the app (/register) and then write reviews and build their watchlist.
 """
-from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand
 from django.db import connection, transaction
 
-from accounts.models import Profile
-from movies.models import Director, Genre, Movie, Review, WatchlistItem
-
-DEMO_PASSWORD = "cinelist2026"
+from movies.models import Director, Genre, Movie
 
 GENRES = [
     ("Sci-Fi", "🚀"), ("Drama", "🎭"), ("Animation", "🧸"), ("Comedy", "😂"), ("Crime", "🕵️"),
@@ -50,84 +47,21 @@ MOVIES = [
     ("Se7en", 1995, "David Fincher", ["Crime", "Mystery", "Thriller"], "Two detectives hunt a killer inspired by the seven sins."),
 ]
 
-# username, first name, email, city, favorite genre, bio
-USERS = [
-    ("aziz", "Aziz", "aziz@example.com", "Almaty", "Sci-Fi", "Master's student, loves space movies."),
-    ("aruzhan", "Aruzhan", "aruzhan@example.com", "Astana", "Drama", "Watches one film every evening."),
-    ("dias", "Dias", "dias@example.com", "Almaty", "Action", "Big fan of Nolan."),
-    ("madina", "Madina", "madina@example.com", "Shymkent", "Animation", "Ghibli forever."),
-    ("timur", "Timur", "timur@example.com", "Karaganda", "Crime", "Collects crime classics."),
-    ("dana", "Dana", "dana@example.com", "Almaty", "Romance", "Musicals and romance."),
-    ("nurlan", "Nurlan", "nurlan@example.com", "Aktobe", "History", "History teacher."),
-    ("aigerim", "Aigerim", "aigerim@example.com", "Astana", "Fantasy", "Reads the book first, then watches."),
-    ("yerlan", "Yerlan", "yerlan@example.com", "Pavlodar", "Thriller", "Likes plot twists."),
-    ("kamila", "Kamila", "kamila@example.com", "Almaty", "Comedy", "Needs a laugh after work."),
-    ("arman", "Arman", "arman@example.com", "Atyrau", "Mystery", "Solves the mystery before the end."),
-    ("zarina", "Zarina", "zarina@example.com", "Kostanay", "Adventure", "Travel and adventure films."),
-]
-
-# username, movie title, rating, text
-REVIEWS = [
-    ("aziz", "Interstellar", 10, "The docking scene is unforgettable."),
-    ("aziz", "Dune", 9, "Huge scale, amazing sound."),
-    ("aziz", "Arrival", 9, "Smart and emotional sci-fi."),
-    ("aruzhan", "The Shawshank Redemption", 10, "A story about hope."),
-    ("aruzhan", "Little Women", 8, "Warm and beautifully acted."),
-    ("dias", "The Dark Knight", 10, "Best villain ever."),
-    ("dias", "Inception", 9, "Still thinking about the ending."),
-    ("madina", "Spirited Away", 10, "Pure magic."),
-    ("madina", "My Neighbor Totoro", 9, "Perfect for a cozy evening."),
-    ("timur", "Pulp Fiction", 9, "Great dialogue."),
-    ("timur", "The Irishman", 8, "Long, but worth it."),
-    ("dana", "La La Land", 9, "City of stars..."),
-    ("nurlan", "The Irishman", 7, "Interesting history of the mob."),
-    ("aigerim", "The Lord of the Rings: The Fellowship of the Ring", 10, "The book came to life."),
-    ("yerlan", "Se7en", 9, "That ending!"),
-    ("yerlan", "Parasite", 10, "Did not see the twist coming."),
-    ("kamila", "The Grand Budapest Hotel", 9, "Funny and stylish."),
-    ("arman", "Se7en", 8, "Dark and clever."),
-    ("zarina", "Dune", 8, "Beautiful desert shots."),
-    ("zarina", "Whiplash", 9, "Not quite my tempo."),
-]
-
-# username, movie title, status, note
-WATCHLIST = [
-    ("aziz", "Interstellar", "watched", "Rewatch in IMAX"),
-    ("aziz", "Parasite", "planned", "Recommended by Yerlan"),
-    ("aziz", "Whiplash", "planned", ""),
-    ("aziz", "Spirited Away", "watching", "With my sister"),
-    ("aruzhan", "La La Land", "planned", ""),
-    ("dias", "Dune", "watched", ""),
-    ("madina", "Arrival", "planned", "Sci-Fi for a change"),
-    ("timur", "Se7en", "watched", ""),
-    ("dana", "Little Women", "watching", ""),
-    ("nurlan", "The Shawshank Redemption", "planned", ""),
-    ("aigerim", "My Neighbor Totoro", "planned", ""),
-    ("yerlan", "Inception", "watched", ""),
-    ("kamila", "Pulp Fiction", "planned", ""),
-    ("arman", "The Dark Knight", "watching", ""),
-    ("zarina", "The Lord of the Rings: The Fellowship of the Ring", "planned", "Extended edition"),
-]
-
-
 class Command(BaseCommand):
-    help = "Fill the database with demo data (10+ rows in every table)."
+    help = "Fill the movie catalog with starter data (no user accounts)."
 
     def add_arguments(self, parser):
-        parser.add_argument("--reset", action="store_true", help="Delete demo data first.")
+        parser.add_argument("--reset", action="store_true", help="Delete the catalog first.")
 
     @transaction.atomic
     def handle(self, *args, **options):
         if options["reset"]:
-            WatchlistItem.objects.all().delete()
-            Review.objects.all().delete()
-            Movie.objects.all().delete()
+            Movie.objects.all().delete()  # reviews and watchlist items go with them (CASCADE)
             Director.objects.all().delete()
             Genre.objects.all().delete()
-            User.objects.filter(is_superuser=False).delete()
             self._restart_ids()
         elif Movie.objects.exists():
-            self.stdout.write("Database already has data, skipping seed (use --reset to reseed).")
+            self.stdout.write("Catalog already has data, skipping seed (use --reset to reseed).")
             return
 
         genres = {name: Genre.objects.create(name=name, emoji=emoji) for name, emoji in GENRES}
@@ -135,42 +69,23 @@ class Command(BaseCommand):
             name: Director.objects.create(name=name, country=country, birth_year=year)
             for name, country, year in DIRECTORS
         }
-
-        users = {}
-        for username, first, email, city, fav, bio in USERS:
-            user = User.objects.create_user(
-                username=username, email=email, first_name=first, password=DEMO_PASSWORD
-            )
-            Profile.objects.filter(user=user).update(city=city, favorite_genre=genres[fav], bio=bio)
-            users[username] = user
-
-        movies = {}
-        owners = list(users.values())
-        for i, (title, year, director, genre_names, description) in enumerate(MOVIES):
+        for title, year, director, genre_names, description in MOVIES:
+            # created_by=None: catalog movies belong to nobody, any logged-in user may edit them.
             movie = Movie.objects.create(
-                title=title, year=year, director=directors[director], description=description,
-                created_by=owners[i % len(owners)],
+                title=title, year=year, director=directors[director], description=description
             )
             movie.genres.set([genres[g] for g in genre_names])
-            movies[title] = movie
-
-        for username, title, rating, text in REVIEWS:
-            Review.objects.create(author=users[username], movie=movies[title], rating=rating, text=text)
-        for username, title, status, note in WATCHLIST:
-            WatchlistItem.objects.create(user=users[username], movie=movies[title], status=status, note=note)
 
         self.stdout.write(self.style.SUCCESS(
             f"Seeded {Genre.objects.count()} genres, {Director.objects.count()} directors, "
-            f"{Movie.objects.count()} movies, {User.objects.count()} users/profiles, "
-            f"{Review.objects.count()} reviews, {WatchlistItem.objects.count()} watchlist items. "
-            f"Demo login: aziz / {DEMO_PASSWORD}"
+            f"{Movie.objects.count()} movies. Create your account at /register."
         ))
 
     def _restart_ids(self):
         """After --reset, new rows start again from id 1 (PostgreSQL only)."""
-        if connection.vendor != "postgresql" or User.objects.exists():
+        if connection.vendor != "postgresql":
             return
-        models = [Genre, Director, Movie, Movie.genres.through, Review, WatchlistItem, User, Profile]
+        models = [Genre, Director, Movie, Movie.genres.through]
         with connection.cursor() as cursor:
             for model in models:
                 cursor.execute(

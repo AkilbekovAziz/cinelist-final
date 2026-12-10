@@ -111,3 +111,13 @@ export const api = {
   patch: (path, body) => request(path, { method: "PATCH", body }),
   delete: (path) => request(path, { method: "DELETE" }),
 };
+
+// { search: "dune", page: 2, genre: "" } -> "?search=dune&page=2" (empty values are skipped)
+export function toQuery(params = {}) {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") qs.set(key, value);
+  });
+  const s = qs.toString();
+  return s ? `?${s}` : "";
+}

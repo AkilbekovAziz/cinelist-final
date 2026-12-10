@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { api, setSessionExpiredHandler } from "../api/client";
+import { setSessionExpiredHandler } from "../api/client";
+import { authService } from "../api/authService";
 import { tokens } from "../api/tokens";
 
 // useContext lets any component read the current user without passing props down.
@@ -16,7 +17,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const loadUser = useCallback(async () => {
-    const me = await api.get("/auth/me/");
+    const me = await authService.me();
     setUser(me);
     return me;
   }, []);
@@ -35,7 +36,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(
     async (username, password) => {
-      const data = await api.post("/auth/login/", { username, password }, { auth: false });
+      const data = await authService.login(username, password);
       tokens.set(data); // { access, refresh }
       return loadUser();
     },
@@ -44,7 +45,7 @@ export function AuthProvider({ children }) {
 
   const register = useCallback(
     async (form) => {
-      const data = await api.post("/auth/register/", form, { auth: false });
+      const data = await authService.register(form);
       tokens.set(data);
       return loadUser();
     },
@@ -54,7 +55,7 @@ export function AuthProvider({ children }) {
   const logout = useCallback(async () => {
     const refresh = tokens.getRefresh();
     try {
-      if (refresh) await api.post("/auth/logout/", { refresh }); // blacklist the refresh token
+      if (refresh) await authService.logout(refresh); // blacklist the refresh token
     } catch {
       /* even if the server call fails, forget the tokens locally */
     }
@@ -62,13 +63,13 @@ export function AuthProvider({ children }) {
   }, [logoutLocal]);
 
   const updateProfile = useCallback(async (changes) => {
-    const me = await api.patch("/auth/me/", changes);
+    const me = await authService.updateMe(changes);
     setUser(me);
     return me;
   }, []);
 
   const changePassword = useCallback(async (form) => {
-    const data = await api.post("/auth/change-password/", form);
+    const data = await authService.changePassword(form);
     tokens.set(data); // the server returns a fresh token pair
     return data;
   }, []);

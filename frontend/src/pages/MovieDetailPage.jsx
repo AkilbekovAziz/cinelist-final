@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { api } from "../api/client";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { moviesService } from "../api/moviesService";
+import { reviewsService } from "../api/reviewsService";
+import { watchlistService } from "../api/watchlistService";
 import { useApi } from "../components/useApi";
 import { useAuth } from "../context/AuthContext";
 import ErrorMessage, { FieldError } from "../components/ErrorMessage";
@@ -10,14 +12,14 @@ export default function MovieDetailPage() {
   const { id } = useParams();
   const { user, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  // Back to the catalog with the same filters/page the user came from
+  const backTo = useLocation().state?.backTo || "/";
 
-  const { data: movie, loading, error, reload } = useApi(() => api.get(`/movies/${id}/`), [id]);
-  const reviewsQ = useApi(
-    async () => (await api.get("/reviews/")).filter((r) => r.movie === Number(id)),
-    [id]
-  );
+  const { data: movie, loading, error, reload } = useApi(() => moviesService.get(id), [id]);
+  // Server-side filter: GET /api/reviews/?movie=<id>
+  const reviewsQ = useApi(() => reviewsService.forMovie(id), [id]);
   const watchQ = useApi(
-    async () => (isAuthenticated ? (await api.get("/watchlist/")).find((w) => w.movie === Number(id)) || null : null),
+    async () => (isAuthenticated ? (await watchlistService.list()).find((w) => w.movie === Number(id)) || null : null),
     [id, isAuthenticated]
   );
 
@@ -34,7 +36,7 @@ export default function MovieDetailPage() {
     setBusy(true);
     setActionError(null);
     try {
-      await api.post("/watchlist/", { movie: movie.id, status: "planned" });
+      await watchlistService.add(movie.id);
       await watchQ.reload();
     } catch (err) {
       setActionError(err);
@@ -47,8 +49,8 @@ export default function MovieDetailPage() {
     if (!window.confirm(`Delete "${movie.title}"?`)) return;
     setBusy(true);
     try {
-      await api.delete(`/movies/${movie.id}/`);
-      navigate("/");
+      await moviesService.remove(movie.id);
+      navigate(backTo);
     } catch (err) {
       setActionError(err);
       setBusy(false);
@@ -61,7 +63,7 @@ export default function MovieDetailPage() {
 
   return (
     <section>
-      <Link to="/" className="muted">← All movies</Link>
+      <Link to={backTo} className="muted">← All movies</Link>
       <div className="card detail">
         <div className="page-head">
           <div>
@@ -142,8 +144,8 @@ function ReviewForm({ movieId, review, onSaved }) {
     setMessage("");
     try {
       const body = { movie: movieId, rating: Number(form.rating), text: form.text };
-      if (review) await api.patch(`/reviews/${review.id}/`, body);
-      else await api.post("/reviews/", body);
+      if (review) await reviewsService.update(review.id, body);
+      else await reviewsService.create(body);
       setMessage("Review saved.");
       await onSaved();
     } catch (err) {
@@ -157,7 +159,7 @@ function ReviewForm({ movieId, review, onSaved }) {
     if (!window.confirm("Delete your review?")) return;
     setSaving(true);
     try {
-      await api.delete(`/reviews/${review.id}/`);
+      await reviewsService.remove(review.id);
       await onSaved();
     } catch (err) {
       setError(err);
